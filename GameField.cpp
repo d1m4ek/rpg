@@ -2,10 +2,10 @@
 #include <utility>
 
 GameField::GameField(int width, int height, std::size_t maxUnits)
-    : width_(width), height_(height), maxUnits_(maxUnits),
-    grid_(height, std::vector<Unit*>(width, nullptr)) {
+    : width_(width), height_(height), maxUnits_(maxUnits) {
     if (width <= 0 || height <= 0)
         throw std::invalid_argument("Field dimensions must be positive");
+    grid_ = std::vector<std::vector<Unit*>>(height, std::vector<Unit*>(width, nullptr));
 }
 
 // ---------- Правило пяти ----------
