@@ -1,0 +1,16 @@
+# Файлы сборки Visual Studio
+x64/
+Debug/
+Release/
+*.exe
+*.obj
+*.pdb
+*.ilk
+*.log
+*.tlog
+*.recipe
+
+# Файлы настроек IDE
+.vs/
+*.user
+*.suo
