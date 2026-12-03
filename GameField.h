@@ -5,6 +5,7 @@
 #include <stdexcept>
 #include "Unit.h"
 #include "Position.h"
+#include "TerrainMap.h"
 
 class GameField {
 public:
@@ -27,9 +28,13 @@ public:
     void removeUnitAt(std::size_t index);
     Unit* unitAt(Position pos) const;
     Unit* unitAt(std::size_t index) const;
-
     void moveUnit(Unit* unit, Position newPos);
 
+    void interactWithObject(Unit* unit, Position pos);
+    void generateRandomTerrain();
+    void placeObject(int x, int y, std::shared_ptr<NeutralObject> obj);
+    void placeTerrain(int x, int y, std::shared_ptr<Terrain> terrain);
+    void cleanupDeadUnits();
     // Итератор, совместимый с range-based for
     class Iterator {
         using BaseIt = std::vector<std::unique_ptr<Unit>>::iterator;
@@ -52,7 +57,7 @@ private:
     std::size_t maxUnits_;
     std::vector<std::unique_ptr<Unit>> units_;          // владеет юнитами
     std::vector<std::vector<Unit*>> grid_;              // невладеющий индекс [y][x]
-
+    TerrainMap terrainMap_;
     void rebuildGrid();
     bool inBounds(Position p) const;
 };

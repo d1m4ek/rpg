@@ -102,6 +102,7 @@
       <SDLCheck>true</SDLCheck>
       <PreprocessorDefinitions>_DEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
+      <LanguageStandard>stdcpp17</LanguageStandard>
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
@@ -123,15 +124,24 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="Base.cpp" />
     <ClCompile Include="GameField.cpp" />
-    <ClCompile Include="rpg.cpp" />
+    <ClCompile Include="main.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Armor.h" />
     <ClInclude Include="Attack.h" />
+    <ClInclude Include="Base.h" />
     <ClInclude Include="GameField.h" />
     <ClInclude Include="Health.h" />
+    <ClInclude Include="NeutralObjects.h" />
+    <ClInclude Include="Observer.h" />
     <ClInclude Include="Position.h" />
+    <ClInclude Include="Strategy.h" />
+    <ClInclude Include="Terrain.h" />
+    <ClInclude Include="TerrainMap.h" />
+    <ClInclude Include="TerrainProxy.h" />
+    <ClInclude Include="Terrains.h" />
     <ClInclude Include="Unit.h" />
     <ClInclude Include="UnitFactory.h" />
     <ClInclude Include="Units.h" />
