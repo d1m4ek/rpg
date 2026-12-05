@@ -1,0 +1,42 @@
+#pragma once
+#include <map>
+
+#include "GameField.h"
+#include "Observer.h"
+#include "UnitFactory.h"
+
+// База: создаёт юнитов через прежние фабрики, наблюдает за ними и ведёт учёт.
+// Учёт — это множество живых юнитов по ID (не счётчик и не копии юнитов),
+// поэтому освобождение лимита происходит ровно один раз на событие гибели.
+class Base : public IObserver {
+    int health_;
+    int maxUnits_;
+    int defenseLevel_;
+    int resources_;
+    GameField& field_;
+    std::map<int, Unit*> units_;
+
+public:
+    Base(GameField& field, int health, int maxUnits, int defenseLevel, int resources);
+    ~Base() override;
+
+    Base(const Base&) = delete;
+    Base& operator=(const Base&) = delete;
+
+    // Возвращает false, если лимит исчерпан, клетка занята или ландшафт не пропускает.
+    // При отказе ни юнит, ни запись в учёте не остаются.
+    bool createUnit(const UnitFactory& factory, bool isLight, Position pos);
+    bool removeUnit(int unitId);
+
+    void onUnitEvent(const UnitEvent& event) override;
+
+    int health() const { return health_; }
+    int maxUnits() const { return maxUnits_; }
+    int currentUnits() const { return static_cast<int>(units_.size()); }
+    int defenseLevel() const { return defenseLevel_; }
+    int resources() const { return resources_; }
+    void addResources(int amount) { if (amount > 0) resources_ += amount; }
+
+    // Поле, на котором стоит база (для демонстраций и проверок).
+    GameField& field() const { return field_; }
+};
