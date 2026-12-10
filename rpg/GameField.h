@@ -41,8 +41,10 @@ public:
     Unit* unitAt(std::size_t index) const;
     Unit* findById(int id) const;
 
-    // Атака с учётом бонуса защиты клетки цели; возвращает нанесённый урон.
-    int attack(Unit& attacker, Unit& target);
+    // Атака с учётом бонуса защиты клетки цели; bonusFromResearch добавляет
+    // к атаке эффект исследования, не меняя саму формулу урона.
+    // Возвращает нанесённый урон.
+    int attack(Unit& attacker, Unit& target, int bonusFromResearch = 0);
 
     // Конец хода: тикают временные баффы.
     void advanceTurn();

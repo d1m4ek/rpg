@@ -132,6 +132,10 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="Base.cpp" />
+    <ClCompile Include="Command.cpp" />
+    <ClCompile Include="GameFacade.cpp" />
+    <ClCompile Include="GameMediator.cpp" />
+    <ClCompile Include="Handlers.cpp" />
     <ClCompile Include="GameField.cpp" />
     <ClCompile Include="main.cpp" />
   </ItemGroup>
@@ -139,6 +143,11 @@
     <ClInclude Include="Armor.h" />
     <ClInclude Include="Attack.h" />
     <ClInclude Include="Base.h" />
+    <ClInclude Include="Building.h" />
+    <ClInclude Include="Command.h" />
+    <ClInclude Include="GameFacade.h" />
+    <ClInclude Include="GameMediator.h" />
+    <ClInclude Include="Handlers.h" />
     <ClInclude Include="GameField.h" />
     <ClInclude Include="Health.h" />
     <ClInclude Include="NeutralObjects.h" />

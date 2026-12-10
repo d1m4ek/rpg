@@ -137,11 +137,12 @@ public:
     }
 
     // ЕДИНСТВЕННАЯ формула урона в проекте:
-    //   damage = max(0, effectiveAttack - (effectiveArmor + terrainDefenseBonus))
+    //   damage = max(0, effectiveAttack + attackBonus - (effectiveArmor + terrainDefenseBonus))
     // Броня вычитается только здесь, поэтому Attack/Armor/Unit не дублируют расчёт.
-    int dealDamageTo(Unit& target, int terrainDefenseBonus = 0) {
+    // attackBonus приходит из исследований, terrainDefenseBonus — из клетки цели.
+    int dealDamageTo(Unit& target, int terrainDefenseBonus = 0, int attackBonus = 0) {
         if (!isAlive() || !target.isAlive()) return 0;
-        int damage = effectiveAttack() - (target.effectiveArmor() + terrainDefenseBonus);
+        int damage = effectiveAttack() + attackBonus - (target.effectiveArmor() + terrainDefenseBonus);
         if (damage < 0) damage = 0;
         target.takeDamage(damage);
         return damage;

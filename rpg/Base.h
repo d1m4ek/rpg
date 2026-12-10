@@ -25,7 +25,9 @@ public:
 
     // Возвращает false, если лимит исчерпан, клетка занята или ландшафт не пропускает.
     // При отказе ни юнит, ни запись в учёте не остаются.
-    bool createUnit(const UnitFactory& factory, bool isLight, Position pos);
+    // reason != nullptr — вызывающий сам показывает сообщение (без печати в консоль).
+    bool createUnit(const UnitFactory& factory, bool isLight, Position pos,
+                    std::string* reason = nullptr);
     bool removeUnit(int unitId);
 
     void onUnitEvent(const UnitEvent& event) override;
@@ -36,6 +38,13 @@ public:
     int defenseLevel() const { return defenseLevel_; }
     int resources() const { return resources_; }
     void addResources(int amount) { if (amount > 0) resources_ += amount; }
+
+    // Единый учёт ресурсов: любые траты проходят только через эту операцию.
+    bool spendResources(int amount) {
+        if (amount <= 0 || resources_ < amount) return false;
+        resources_ -= amount;
+        return true;
+    }
 
     // Поле, на котором стоит база (для демонстраций и проверок).
     GameField& field() const { return field_; }

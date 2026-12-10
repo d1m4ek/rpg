@@ -8,7 +8,9 @@
 #endif
 
 #include "Base.h"
+#include "GameFacade.h"
 #include "GameField.h"
+#include "GameMediator.h"
 #include "UnitFactory.h"
 
 namespace {
@@ -40,7 +42,7 @@ void placeObjects(GameField& field) {
 
 } // namespace
 
-int main() {
+int main(int argc, char* argv[]) {
 #ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8);
     SetConsoleCP(CP_UTF8);
@@ -274,6 +276,123 @@ int main() {
     expect(!moved, "перенос на занятую клетку: " + error);
     expect(lone->position() == Position{ 1, 1 }, "позиция сохранилась после отказа");
 
+    // ---------------------------------------------------------------------
+    section("Сценарий 7: команды — управление юнитами (Command + Chain of Responsibility)");
+    GameField commandField(10, 8, 8);
+    commandField.placeObject(1, 2, std::make_shared<TreasureChest>());
+    Base commandBase(commandField, 800, 8, 10, 500);
+    GameMediator commandMediator(commandField, commandBase);
+    GameFacade commandFacade(commandMediator);
+
+    auto runOk = [](GameFacade& facade, const std::string& line, const std::string& what) {
+        const CommandOutcome outcome = facade.processInput(line);
+        expect(outcome.handled && outcome.ok, what);
+        return outcome;
+    };
+    auto runFail = [](GameFacade& facade, const std::string& line, const std::string& what) {
+        const CommandOutcome outcome = facade.processInput(line);
+        expect(outcome.handled && !outcome.ok, what);
+        return outcome;
+    };
+
+    runOk(commandFacade, "create swordsman at 1,1", "create swordsman");
+    runOk(commandFacade, "create lightarcher at 3,1", "create lightarcher");
+
+    Unit* warriorC = commandField.unitAt({ 1, 1 });
+    Unit* shooterC = commandField.unitAt({ 3, 1 });
+    const std::string wid = std::to_string(warriorC->id());
+    const std::string sid = std::to_string(shooterC->id());
+
+    runOk(commandFacade, "move unit " + wid + " to 1,2", "move unit");
+    runOk(commandFacade, "collect unit " + wid + " from 1,2", "collect ресурсов из сундука");
+    runFail(commandFacade, "collect unit " + wid + " from 1,2", "повторный сбор отклонён");
+    runOk(commandFacade, "attack unit " + wid + " target " + sid, "attack");
+    runOk(commandFacade, "heal unit " + sid, "heal");
+    runFail(commandFacade, "heal unit " + sid, "лечение на полном HP отклонено");
+    runFail(commandFacade, "move unit " + sid + " to 1,2", "перенос на занятую клетку отклонён");
+    expect(shooterC->position() == Position{ 3, 1 }, "позиция после отказа не изменилась");
+    runFail(commandFacade, "attack unit " + wid + " target 999", "несуществующая цель");
+    runFail(commandFacade, "create", "неверные аргументы известной команды");
+    const CommandOutcome unknownOutcome = commandFacade.processInput("teleport unit 1 to 0,0");
+    expect(!unknownOutcome.handled, "неизвестная команда не распознана цепочкой");
+    const CommandOutcome helpOutcome = runOk(commandFacade, "help", "help показывает грамматику");
+    expect(helpOutcome.message.find("create") != std::string::npos, "в справке есть команда create");
+    runOk(commandFacade, "stats", "stats");
+
+    // ---------------------------------------------------------------------
+    section("Сценарий 8: база — строительство, исследования, производство");
+    GameField economyField(10, 8, 8);
+    Base economyBase(economyField, 900, 8, 10, 500);
+    GameMediator economyMediator(economyField, economyBase);
+    GameFacade economyFacade(economyMediator);
+
+    runOk(economyFacade, "build barracks at 5,5", "строительство казарм");
+    expect(economyBase.resources() == 300, "списано 200 ресурсов");
+    runFail(economyFacade, "build barracks at 5,5", "стройка на занятой клетке отклонена");
+    runFail(economyFacade, "build barracks at 20,20", "стройка за границей отклонена");
+    runFail(economyFacade, "build castle at 6,6", "неизвестный тип здания");
+    expect(economyBase.resources() == 300, "отказы не списали ресурсы");
+
+    runOk(economyFacade, "create spearman at 1,1", "юнит для боя");
+    runOk(economyFacade, "create lightarcher at 2,1", "цель для боя");
+
+    runOk(economyFacade, "distribute 50 to building 1", "распределение ресурсов зданию");
+    expect(economyBase.resources() == 250, "ресурсы базы уменьшились на 50");
+    runFail(economyFacade, "produce swordsman in 1", "производство без материалов отклонено");
+    expect(economyBase.currentUnits() == 2, "отказ производства не создал юнита");
+
+    runOk(economyFacade, "distribute 100 to building 1", "вторая передача ресурсов");
+    runOk(economyFacade, "produce swordsman in 1", "производство юнита в казармах");
+    expect(economyField.unitAt({ 4, 4 }) != nullptr, "юнит появился рядом с казармами");
+
+    runOk(economyFacade, "research attack_upgrade", "исследование attack_upgrade");
+    expect(economyBase.resources() == 50, "списано 100 ресурсов на исследование");
+
+    Unit* attackerE = economyField.unitAt({ 1, 1 });
+    Unit* defenderE = economyField.unitAt({ 2, 1 });
+    runOk(economyFacade,
+          "attack unit " + std::to_string(attackerE->id()) + " target " +
+              std::to_string(defenderE->id()),
+          "атака с бонусом исследования");
+    expect(defenderE->healthValue() == 53,
+           "урон 17 = 20 (атака) + 1 (исследование) - 4 (броня), броня учтена один раз");
+
+    runFail(economyFacade, "research attack_upgrade", "второе исследование без ресурсов отклонено");
+    std::string researchText;
+    economyFacade.getStats("research", researchText);
+    expect(researchText.find("уровень 1") != std::string::npos,
+           "уровень исследования не изменился после отказа");
+    runOk(economyFacade, "stats buildings", "stats buildings");
+    runOk(economyFacade, "stats resources", "stats resources");
+
+    section("Сценарий 9: повтор статистики не меняет игру");
+    std::string statsBefore;
+    std::string statsAfter;
+    economyFacade.getStats("", statsBefore);
+    const int hpBefore = defenderE->healthValue();
+    economyFacade.getStats("", statsAfter);
+    expect(statsBefore == statsAfter, "повторный stats даёт тот же результат");
+    expect(defenderE->healthValue() == hpBefore, "показ статистики не изменил здоровье");
+    expect(economyBase.resources() == 50, "показ статистики не изменил ресурсы");
+
     std::cout << "\nВсе сценарии выполнены.\n";
+
+    // ---------------------------------------------------------------------
+    if (argc > 1 && std::string(argv[1]) == "--interactive") {
+        section("Сценарий 10: интерактивный режим (help — справка, quit — выход)");
+        GameField loopField(10, 8, 8);
+        Base loopBase(loopField, 800, 8, 10, 300);
+        GameMediator loopMediator(loopField, loopBase);
+        GameFacade loopFacade(loopMediator);
+
+        std::string input;
+        while (std::getline(std::cin, input)) {
+            if (!input.empty() && input.back() == '\r') input.pop_back();
+            if (input == "quit" || input == "exit") break;
+            loopFacade.processInput(input);
+        }
+        std::cout << "Интерактивный режим завершён.\n";
+    }
+
     return 0;
 }

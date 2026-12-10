@@ -18,31 +18,44 @@ Base::~Base() {
     }
 }
 
-bool Base::createUnit(const UnitFactory& factory, bool isLight, Position pos) {
-    if (currentUnits() >= maxUnits_) {
-        std::cout << "[Base] Отказ: лимит юнитов исчерпан (" << currentUnits()
-                  << "/" << maxUnits_ << ")\n";
+bool Base::createUnit(const UnitFactory& factory, bool isLight, Position pos,
+                      std::string* reason) {
+    auto fail = [&](const std::string& message) {
+        if (reason) {
+            *reason = message;
+            return false;
+        }
+        std::cout << "[Base] Отказ: " << message << "\n";
         return false;
+    };
+
+    if (currentUnits() >= maxUnits_) {
+        return fail("лимит юнитов исчерпан (" + std::to_string(currentUnits()) + "/" +
+                    std::to_string(maxUnits_) + ")");
     }
 
     std::unique_ptr<Unit> unit = isLight ? factory.createLight(pos) : factory.createHeavy(pos);
-    if (!unit) {
-        std::cout << "[Base] Отказ: фабрика не создала юнита\n";
-        return false;
-    }
+    if (!unit) return fail("фабрика не создала юнита");
 
     Unit* raw = unit.get();
-    std::string reason;
-    if (!field_.tryAddUnit(std::move(unit), &reason)) {
-        std::cout << "[Base] Отказ: " << reason << "\n";
-        return false; // частичной регистрации нет
+    std::string fieldReason;
+    if (!field_.tryAddUnit(std::move(unit), &fieldReason)) {
+        return fail(fieldReason);
     }
 
     raw->subscribe(this);
     units_[raw->id()] = raw;
-    std::cout << "[Base] Создан юнит #" << raw->id() << " (" << raw->name()
-              << ") на (" << pos.x << "," << pos.y << "), занято "
-              << currentUnits() << "/" << maxUnits_ << "\n";
+
+    const std::string message = "Создан юнит #" + std::to_string(raw->id()) + " (" +
+                                raw->name() + ") на (" + std::to_string(pos.x) + "," +
+                                std::to_string(pos.y) + "), занято " +
+                                std::to_string(currentUnits()) + "/" +
+                                std::to_string(maxUnits_);
+    if (reason) {
+        *reason = message;
+    } else {
+        std::cout << "[Base] " << message << "\n";
+    }
     return true;
 }
 

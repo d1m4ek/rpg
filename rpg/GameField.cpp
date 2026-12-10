@@ -222,7 +222,7 @@ void GameField::clear() {
 }
 
 // ---------- Бой ----------
-int GameField::attack(Unit& attacker, Unit& target) {
+int GameField::attack(Unit& attacker, Unit& target, int bonusFromResearch) {
     if (!attacker.isAlive() || !target.isAlive()) return 0;
 
     int defenseBonus = 0;
@@ -230,7 +230,7 @@ int GameField::attack(Unit& attacker, Unit& target) {
     if (inBounds(targetPos)) {
         defenseBonus = terrainMap_.getTerrain(targetPos.x, targetPos.y)->getDefenseBonus();
     }
-    return attacker.dealDamageTo(target, defenseBonus);
+    return attacker.dealDamageTo(target, defenseBonus, bonusFromResearch);
 }
 
 void GameField::advanceTurn() {
