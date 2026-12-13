@@ -77,6 +77,10 @@ bool GameMediator::createUnit(const std::string& type, Position pos, std::string
     }
 
     std::string reason;
+    if (const int occupiedBy = buildingIdAt(pos); occupiedBy != 0) {
+        message = "Клетка " + positionText(pos) + " занята зданием #" + std::to_string(occupiedBy);
+        return false;
+    }
     if (!base_.createUnit(*factory, isLight, pos, &reason)) {
         message = reason;
         return false;
@@ -94,6 +98,11 @@ bool GameMediator::moveUnit(int unitId, Position pos, std::string& message) {
 
     std::string reason;
     const Position from = unit->position();
+    if (const int occupiedBy = buildingIdAt(pos); occupiedBy != 0) {
+        message = "Клетка " + positionText(pos) + " занята зданием #" + std::to_string(occupiedBy) +
+                  "; позиция осталась " + positionText(from);
+        return false;
+    }
     if (!field_.tryMoveUnit(*unit, pos, &reason)) {
         message = reason + "; позиция осталась " + positionText(from);
         return false;

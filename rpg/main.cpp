@@ -335,6 +335,10 @@ int main(int argc, char* argv[]) {
 
     runOk(economyFacade, "create spearman at 1,1", "юнит для боя");
     runOk(economyFacade, "create lightarcher at 2,1", "цель для боя");
+    runFail(economyFacade, "create swordsman at 5,5", "юнит не ставится на клетку здания");
+    runFail(economyFacade,
+            "move unit " + std::to_string(economyField.unitAt({ 1, 1 })->id()) + " to 5,5",
+            "юнит не входит на клетку здания");
 
     runOk(economyFacade, "distribute 50 to building 1", "распределение ресурсов зданию");
     expect(economyBase.resources() == 250, "ресурсы базы уменьшились на 50");
