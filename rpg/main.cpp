@@ -1,9 +1,10 @@
-﻿#include <fstream>
+#include <fstream>
 #include <functional>
 #include <iostream>
 #include <memory>
 #include <sstream>
 #include <string>
+#include <vector>
 
 #ifdef _WIN32
 #define NOMINMAX
@@ -43,6 +44,141 @@ std::string readFile(const std::string& path) {
     std::ostringstream os;
     os << in.rdbuf();
     return os.str();
+}
+
+int countOccurrences(const std::string& text, const std::string& needle) {
+    int count = 0;
+    std::size_t pos = 0;
+    while ((pos = text.find(needle, pos)) != std::string::npos) {
+        ++count;
+        pos += needle.size();
+    }
+    return count;
+}
+
+std::vector<std::string> splitCsv(const std::string& line) {
+    std::vector<std::string> fields;
+    std::string current;
+    for (char c : line) {
+        if (c == ';') {
+            fields.push_back(current);
+            current.clear();
+        } else {
+            current.push_back(c);
+        }
+    }
+    fields.push_back(current);
+    return fields;
+}
+
+struct FlatJson {
+    bool ok = false;
+    std::string timestamp;
+    std::string level;
+    std::string source;
+    std::string message;
+};
+
+// Разбор JSON-строки "..." с escape-последовательностями (обратный тест).
+bool parseJsonString(const std::string& s, std::size_t& pos, std::string& out) {
+    if (pos >= s.size() || s[pos] != '"') return false;
+    ++pos;
+    std::string result;
+    while (pos < s.size()) {
+        const char c = s[pos++];
+        if (c == '"') {
+            out = result;
+            return true;
+        }
+        if (static_cast<unsigned char>(c) < 0x20) return false; // сырой control-символ запрещён
+        if (c != '\\') {
+            result.push_back(c);
+            continue;
+        }
+        if (pos >= s.size()) return false;
+        const char e = s[pos++];
+        switch (e) {
+        case '"':  result.push_back('"'); break;
+        case '\\': result.push_back('\\'); break;
+        case '/':  result.push_back('/'); break;
+        case 'b':  result.push_back('\b'); break;
+        case 'f':  result.push_back('\f'); break;
+        case 'n':  result.push_back('\n'); break;
+        case 'r':  result.push_back('\r'); break;
+        case 't':  result.push_back('\t'); break;
+        case 'u': {
+            if (pos + 4 > s.size()) return false;
+            int code = 0;
+            for (int i = 0; i < 4; ++i) {
+                const char h = s[pos++];
+                int v = 0;
+                if (h >= '0' && h <= '9') v = h - '0';
+                else if (h >= 'a' && h <= 'f') v = h - 'a' + 10;
+                else if (h >= 'A' && h <= 'F') v = h - 'A' + 10;
+                else return false;
+                code = code * 16 + v;
+            }
+            if (code < 0x80) {
+                result.push_back(static_cast<char>(code));
+            } else if (code < 0x800) {
+                result.push_back(static_cast<char>(0xC0 | (code >> 6)));
+                result.push_back(static_cast<char>(0x80 | (code & 0x3F)));
+            } else {
+                result.push_back(static_cast<char>(0xE0 | (code >> 12)));
+                result.push_back(static_cast<char>(0x80 | ((code >> 6) & 0x3F)));
+                result.push_back(static_cast<char>(0x80 | (code & 0x3F)));
+            }
+            break;
+        }
+        default:
+            return false;
+        }
+    }
+    return false;
+}
+
+FlatJson parseFlatJson(const std::string& line) {
+    FlatJson result;
+    std::size_t pos = 0;
+    auto skip = [&]() {
+        while (pos < line.size() && (line[pos] == ' ' || line[pos] == '\t' ||
+                                     line[pos] == '\r' || line[pos] == '\n')) {
+            ++pos;
+        }
+    };
+    skip();
+    if (pos >= line.size() || line[pos] != '{') return result;
+    ++pos;
+    for (;;) {
+        skip();
+        std::string key;
+        if (!parseJsonString(line, pos, key)) return result;
+        skip();
+        if (pos >= line.size() || line[pos] != ':') return result;
+        ++pos;
+        skip();
+        std::string value;
+        if (!parseJsonString(line, pos, value)) return result;
+        if (key == "timestamp") result.timestamp = value;
+        else if (key == "level") result.level = value;
+        else if (key == "source") result.source = value;
+        else if (key == "message") result.message = value;
+        else return result;
+        skip();
+        if (pos < line.size() && line[pos] == ',') {
+            ++pos;
+            continue;
+        }
+        if (pos < line.size() && line[pos] == '}') {
+            ++pos;
+            break;
+        }
+        return result;
+    }
+    skip();
+    if (pos != line.size()) return result;
+    result.ok = true;
+    return result;
 }
 
 void setupLandscape(GameField& field) {
@@ -582,11 +718,78 @@ int main(int argc, char* argv[]) {
     expect(capturedBase.find("[ALERT] [BASE] base destroyed!") != std::string::npos,
            "ALERT при уничтожении базы");
 
+    // ---------------------------------------------------------------------
+    section("Сценарий 15: Destroyed один раз, экранирование JSON/CSV, operator<<");
+    {
+        GameField dupField(10, 8, 8);
+        Base dupBase(dupField, 800, 8, 10, 500);
+        GameMediator dupMediator(dupField, dupBase);
+        auto dupLogging = std::make_shared<LoggingProxy>();
+        GameFacade dupFacade(dupMediator);
+        dupFacade.setLogger(dupLogging);
+        const std::string dupFile = "lab4_destroy.log";
+        runOk(dupFacade, "set_logger file " + dupFile, "журнал гибели: file");
+        runOk(dupFacade, "set_format text", "журнал гибели: text");
+        runOk(dupFacade, "create swordsman at 1,1", "журнал гибели: создать атакующего");
+        runOk(dupFacade, "create lightarcher at 2,1", "журнал гибели: создать цель");
+        Unit* killer = dupField.unitAt({ 1, 1 });
+        Unit* victim = dupField.unitAt({ 2, 1 });
+        int guard = 0;
+        while (victim->isAlive() && guard < 100) {
+            dupField.attack(*killer, *victim);
+            ++guard;
+        }
+        dupField.cleanupDeadUnits();
+        runOk(dupFacade, "set_logger null", "журнал гибели: закрыть файл");
+        const std::string dupText = readFile(dupFile);
+        expect(countOccurrences(dupText, "destroyed!") == 1,
+               "запись о Destroyed появляется ровно один раз (нет дублей база+поле)");
+        expect(countOccurrences(dupText, "[ALERT] [COMBAT]") == 1,
+               "ALERT при гибели юнита ровно один");
+    }
+
+    const LogEvent quoteEvent("2025-05-08T14:23:01", "INFO", "USER",
+                              "he said \"hi\"; line1\nline2");
+    const std::string jsonRecord = JsonFormatter().format(quoteEvent);
+    const FlatJson parsedJson = parseFlatJson(jsonRecord);
+    expect(parsedJson.ok, "JSON с кавычками/';'/переводом строки — валидный и разбирается обратно");
+    expect(parsedJson.ok && parsedJson.timestamp == quoteEvent.timestamp &&
+               parsedJson.level == quoteEvent.level && parsedJson.source == quoteEvent.source &&
+               parsedJson.message == quoteEvent.message,
+           "JSON round-trip: все поля совпадают после разбора");
+
+    const std::string csvRecord = CsvFormatter().format(quoteEvent);
+    const std::vector<std::string> csvFields = splitCsv(csvRecord);
+    expect(csvFields.size() == 4, "CSV: ровно 4 поля при разбиении по ';'");
+    expect(csvFields.size() == 4 && csvFields[3] == "he said \"hi\"  line1 line2",
+           "CSV: ';' и перевод строки заменены на пробел, кавычки сохранены");
+
+    GameField reprField(6, 6, 4);
+    Base reprBase(reprField, 500, 4, 5, 100);
+    reprBase.createUnit(infantry, true, { 1, 1 });
+    Unit* exactUnit = reprField.unitAt({ 1, 1 });
+    std::ostringstream exactStream;
+    exactStream << *exactUnit;
+    const std::string expectedUnit = "Swordsman #" + std::to_string(exactUnit->id()) +
+                                     " (Infantry) at (1,1) HP=100/100 ATK=18 ARM=10";
+    expect(exactStream.str() == expectedUnit,
+           "operator<< Unit: точное представление с ID, типом, позицией и HP");
+    exactStream.str("");
+    exactStream.clear();
+    exactStream << reprBase;
+    expect(exactStream.str() == "Base(health=500, units=1/4, resources=100)",
+           "operator<< Base: точное представление");
+    const TreasureChest reprChest;
+    exactStream.str("");
+    exactStream.clear();
+    exactStream << reprChest;
+    expect(exactStream.str() == "TreasureChest [$]", "operator<< NeutralObject: точное представление");
+
     std::cout << "\nВсе сценарии выполнены.\n";
 
     // ---------------------------------------------------------------------
     if (argc > 1 && std::string(argv[1]) == "--interactive") {
-        section("Сценарий 15: интерактивный режим (help — справка, quit — выход)");
+        section("Сценарий 16: интерактивный режим (help — справка, quit — выход)");
         GameField loopField(10, 8, 8);
         Base loopBase(loopField, 800, 8, 10, 300);
         GameMediator loopMediator(loopField, loopBase);

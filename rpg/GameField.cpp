@@ -251,11 +251,10 @@ int GameField::attack(Unit& attacker, Unit& target, int bonusFromResearch) {
     if (inBounds(targetPos)) {
         defenseBonus = terrainMap_.getTerrain(targetPos.x, targetPos.y)->getDefenseBonus();
     }
-    const int damage = attacker.dealDamageTo(target, defenseBonus, bonusFromResearch);
     logEvent("INFO", "UNIT:" + attacker.name(),
              "Unit " + attacker.name() + " (ID=" + std::to_string(attacker.id()) + ") attacked " +
                  target.name() + " (ID=" + std::to_string(target.id()) + ")");
-    return damage;
+    return attacker.dealDamageTo(target, defenseBonus, bonusFromResearch);
 }
 
 void GameField::advanceTurn() {
