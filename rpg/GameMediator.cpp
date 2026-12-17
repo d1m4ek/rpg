@@ -17,6 +17,12 @@ std::string positionText(Position p) {
 GameMediator::GameMediator(GameField& field, Base& base) : field_(field), base_(base) {
 }
 
+void GameMediator::setLogger(std::shared_ptr<ILogger> logger) {
+    logger_ = std::move(logger);
+    field_.setLogger(logger_);
+    base_.setLogger(logger_);
+}
+
 const UnitFactory* GameMediator::resolveFactory(const std::string& type, bool& isLight) const {
     if (type == "swordsman") { isLight = true;  return &infantryFactory_; }
     if (type == "spearman") { isLight = false; return &infantryFactory_; }
@@ -243,6 +249,8 @@ bool GameMediator::buildBuilding(const std::string& type, Position pos, std::str
 
     if (!base_.spendResources(kBarracksCost)) return false; // проверено выше, но учёт единый
     buildings_.push_back(std::make_unique<Barracks>(nextBuildingId_++, pos));
+    logEvent("INFO", "BASE",
+             "barracks #" + std::to_string(nextBuildingId_ - 1) + " built at " + positionText(pos));
 
     message = "Построено здание #" + std::to_string(nextBuildingId_ - 1) + " (barracks) в " +
               positionText(pos) + ", потрачено " + std::to_string(kBarracksCost) +
@@ -270,6 +278,8 @@ bool GameMediator::research(const std::string& upgrade, std::string& message) {
     if (!base_.spendResources(cost)) return false;
 
     research_[upgrade] = level + 1;
+    logEvent("INFO", "BASE", "research '" + upgrade + "' completed, level " +
+                                std::to_string(level + 1));
     message = "Исследование " + upgrade + " завершено: уровень " + std::to_string(level + 1) +
               ", +" + std::to_string(level + 1) + " к урону, потрачено " + std::to_string(cost) +
               ", осталось ресурсов: " + std::to_string(base_.resources());
@@ -294,6 +304,8 @@ bool GameMediator::distributeResources(int amount, int buildingId, std::string& 
     if (!base_.spendResources(amount)) return false;
 
     building->addStock(amount);
+    logEvent("INFO", "BASE", "resources " + std::to_string(amount) + " assigned to building #" +
+                                std::to_string(buildingId));
     message = "Зданию #" + std::to_string(buildingId) + " передано " + std::to_string(amount) +
               " ресурсов (запас здания: " + std::to_string(building->stock()) +
               ", у базы осталось: " + std::to_string(base_.resources()) + ")";
@@ -344,6 +356,8 @@ bool GameMediator::produceUnit(const std::string& type, int buildingId, std::str
     }
     message = "Здание #" + std::to_string(buildingId) + " произвело юнита: " + reason +
               " (материалов в здании: " + std::to_string(building->stock()) + ")";
+    logEvent("INFO", "BASE", "building #" + std::to_string(buildingId) + " produced " + type +
+                                " (stock " + std::to_string(building->stock()) + ")");
     return true;
 }
 
@@ -428,6 +442,8 @@ std::string GameMediator::helpText() const {
        << "  distribute <сумма> to building <id>— передать ресурсы зданию\n"
        << "  produce <тип> in <id>              — произвести юнита в казармах (" << kUnitProductionCost << " материалов)\n"
        << "  stats [units|buildings|resources|research] — статистика\n"
+       << "  set_logger <console|file <путь>|null> — выбрать получателя журнала\n"
+       << "  set_format <text|json|csv>         — выбрать формат журнала\n"
        << "  help                               — эта справка\n"
        << "  quit                               — выход\n"
        << "Координаты: 0 <= x < " << field_.width() << ", 0 <= y < " << field_.height() << "\n";

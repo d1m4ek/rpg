@@ -43,3 +43,11 @@ bool ProduceUnitCommand::execute(GameFacade& facade, std::string& message) {
 bool StatsCommand::execute(GameFacade& facade, std::string& message) {
     return facade.getStats(scope_, message);
 }
+
+bool SetLoggerCommand::execute(GameFacade& facade, std::string& message) {
+    return facade.setLoggerCommand(type_, argument_, message);
+}
+
+bool SetFormatCommand::execute(GameFacade& facade, std::string& message) {
+    return facade.setFormatCommand(format_, message);
+}

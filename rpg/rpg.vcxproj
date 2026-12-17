@@ -136,6 +136,9 @@
     <ClCompile Include="GameFacade.cpp" />
     <ClCompile Include="GameMediator.cpp" />
     <ClCompile Include="Handlers.cpp" />
+    <ClCompile Include="LogFormatter.cpp" />
+    <ClCompile Include="Logger.cpp" />
+    <ClCompile Include="LoggingProxy.cpp" />
     <ClCompile Include="GameField.cpp" />
     <ClCompile Include="main.cpp" />
   </ItemGroup>
@@ -148,6 +151,10 @@
     <ClInclude Include="GameFacade.h" />
     <ClInclude Include="GameMediator.h" />
     <ClInclude Include="Handlers.h" />
+    <ClInclude Include="LogEvent.h" />
+    <ClInclude Include="LogFormatter.h" />
+    <ClInclude Include="Logger.h" />
+    <ClInclude Include="LoggingProxy.h" />
     <ClInclude Include="GameField.h" />
     <ClInclude Include="Health.h" />
     <ClInclude Include="NeutralObjects.h" />

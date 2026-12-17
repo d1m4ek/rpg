@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <iostream>
+#include <sstream>
 #include <utility>
 
 namespace {
@@ -22,10 +23,12 @@ GameField::GameField(int width, int height, std::size_t maxUnits)
 GameField::GameField(const GameField& other)
     : width_(other.width_), height_(other.height_), maxUnits_(other.maxUnits_),
       terrainMap_(other.terrainMap_),
-      grid_(other.height_, std::vector<Unit*>(other.width_, nullptr)) {
+      grid_(other.height_, std::vector<Unit*>(other.width_, nullptr)),
+      logger_(other.logger_) {
     units_.reserve(other.units_.size());
     for (const auto& unit : other.units_) {
         units_.push_back(unit->clone()); // новый ID, пустые подписки
+        units_.back()->setLogger(logger_);
     }
     for (const auto& unit : units_) {
         grid_[unit->position().y][unit->position().x] = unit.get();
@@ -41,6 +44,7 @@ GameField& GameField::operator=(const GameField& other) {
         std::swap(units_, tmp.units_);
         std::swap(grid_, tmp.grid_);
         std::swap(terrainMap_, tmp.terrainMap_);
+        std::swap(logger_, tmp.logger_);
     }
     return *this;
 }
@@ -48,7 +52,7 @@ GameField& GameField::operator=(const GameField& other) {
 GameField::GameField(GameField&& other) noexcept
     : width_(other.width_), height_(other.height_), maxUnits_(other.maxUnits_),
       units_(std::move(other.units_)), grid_(std::move(other.grid_)),
-      terrainMap_(std::move(other.terrainMap_)) {
+      terrainMap_(std::move(other.terrainMap_)), logger_(std::move(other.logger_)) {
     other.width_ = 0;
     other.height_ = 0;
     other.maxUnits_ = 0;
@@ -62,6 +66,7 @@ GameField& GameField::operator=(GameField&& other) noexcept {
         units_ = std::move(other.units_);
         grid_ = std::move(other.grid_);
         terrainMap_ = std::move(other.terrainMap_);
+        logger_ = std::move(other.logger_);
         other.width_ = 0;
         other.height_ = 0;
         other.maxUnits_ = 0;
@@ -71,6 +76,18 @@ GameField& GameField::operator=(GameField&& other) noexcept {
 }
 
 // ---------- Служебное ----------
+void GameField::logEvent(const std::string& level, const std::string& source,
+                         const std::string& message) const {
+    if (logger_) logger_->log(LogEvent(level, source, message));
+}
+
+void GameField::setLogger(std::shared_ptr<ILogger> logger) {
+    logger_ = std::move(logger);
+    for (auto& unit : units_) {
+        unit->setLogger(logger_);
+    }
+}
+
 bool GameField::inBounds(Position p) const {
     return p.x >= 0 && p.x < width_ && p.y >= 0 && p.y < height_;
 }
@@ -135,6 +152,7 @@ bool GameField::tryAddUnit(std::unique_ptr<Unit> unit, std::string* reason) {
     }
 
     Unit* raw = unit.get();
+    raw->setLogger(logger_);
     grid_[p.y][p.x] = raw;
     units_.push_back(std::move(unit));
     raw->notify(UnitEvent(EventType::Created, raw->id()));
@@ -192,6 +210,9 @@ bool GameField::tryMoveUnit(Unit& unit, Position newPos, std::string* reason) {
     grid_[oldPos.y][oldPos.x] = nullptr;
     grid_[newPos.y][newPos.x] = &unit;
     unit.setPosition(newPos);
+    logEvent("INFO", "UNIT:" + unit.name(),
+             "Unit " + unit.name() + " (ID=" + std::to_string(unit.id()) + ") moved to (" +
+                 std::to_string(newPos.x) + "," + std::to_string(newPos.y) + ")");
     return true;
 }
 
@@ -230,7 +251,11 @@ int GameField::attack(Unit& attacker, Unit& target, int bonusFromResearch) {
     if (inBounds(targetPos)) {
         defenseBonus = terrainMap_.getTerrain(targetPos.x, targetPos.y)->getDefenseBonus();
     }
-    return attacker.dealDamageTo(target, defenseBonus, bonusFromResearch);
+    const int damage = attacker.dealDamageTo(target, defenseBonus, bonusFromResearch);
+    logEvent("INFO", "UNIT:" + attacker.name(),
+             "Unit " + attacker.name() + " (ID=" + std::to_string(attacker.id()) + ") attacked " +
+                 target.name() + " (ID=" + std::to_string(target.id()) + ")");
+    return damage;
 }
 
 void GameField::advanceTurn() {
@@ -280,11 +305,21 @@ bool GameField::interactWithObject(Unit& unit, Position pos, std::string* reason
         setReason(reason, "no neutral object at this cell");
         return false;
     }
-    return object->interact(unit);
+    const bool applied = object->interact(unit);
+    if (applied) {
+        std::ostringstream os;
+        os << "unit " << unit.name() << " (ID=" << unit.id()
+           << ") activated object: " << *object;
+        logEvent("INFO", "ENV", os.str());
+    }
+    return applied;
 }
 
 void GameField::placeTerrain(int x, int y, std::shared_ptr<Terrain> terrain) {
+    const std::string terrainName = terrain ? terrain->name() : "none";
     terrainMap_.setTerrain(x, y, std::move(terrain));
+    logEvent("INFO", "ENV", "terrain changed at (" + std::to_string(x) + "," +
+                                std::to_string(y) + ") to " + terrainName);
 }
 
 void GameField::placeObject(int x, int y, std::shared_ptr<NeutralObject> object) {

@@ -1,5 +1,8 @@
+﻿#include <fstream>
+#include <functional>
 #include <iostream>
 #include <memory>
+#include <sstream>
 #include <string>
 
 #ifdef _WIN32
@@ -11,6 +14,9 @@
 #include "GameFacade.h"
 #include "GameField.h"
 #include "GameMediator.h"
+#include "LogFormatter.h"
+#include "Logger.h"
+#include "LoggingProxy.h"
 #include "UnitFactory.h"
 
 namespace {
@@ -21,6 +27,22 @@ void section(const std::string& title) {
 
 void expect(bool condition, const std::string& text) {
     std::cout << (condition ? "[OK]   " : "[FAIL] ") << text << "\n";
+}
+
+// Перехватывает консольный вывод на время действия (для проверки логов).
+std::string captureStdout(const std::function<void()>& action) {
+    std::ostringstream captured;
+    std::streambuf* old = std::cout.rdbuf(captured.rdbuf());
+    action();
+    std::cout.rdbuf(old);
+    return captured.str();
+}
+
+std::string readFile(const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    std::ostringstream os;
+    os << in.rdbuf();
+    return os.str();
 }
 
 void setupLandscape(GameField& field) {
@@ -379,11 +401,192 @@ int main(int argc, char* argv[]) {
     expect(defenderE->healthValue() == hpBefore, "показ статистики не изменил здоровье");
     expect(economyBase.resources() == 50, "показ статистики не изменил ресурсы");
 
+    // ---------------------------------------------------------------------
+    section("Сценарий 10: логирование в консоль (text)");
+    GameField logField(10, 8, 8);
+    logField.placeObject(1, 2, std::make_shared<TreasureChest>());
+    Base logBase(logField, 800, 8, 10, 500);
+    GameMediator logMediator(logField, logBase);
+    auto logging = std::make_shared<LoggingProxy>();
+    GameFacade logFacade(logMediator);
+    logFacade.setLogger(logging);
+
+    runOk(logFacade, "set_logger console", "логгер console выбран");
+    runOk(logFacade, "set_format text", "формат text выбран");
+    runOk(logFacade, "create swordsman at 1,1", "create логируется");
+    Unit* logSwordsman = logField.unitAt({ 1, 1 });
+    const std::string logSid = std::to_string(logSwordsman->id());
+    runOk(logFacade, "move unit " + logSid + " to 1,2", "move логируется");
+    runOk(logFacade, "collect unit " + logSid + " from 1,2", "активация объекта логируется");
+    expect(logBase.resources() == 650, "сундук пополнил ресурсы базы");
+    runOk(logFacade, "create lightarcher at 3,1", "create второго юнита");
+    Unit* logArcher = logField.unitAt({ 3, 1 });
+    const std::string logAid = std::to_string(logArcher->id());
+    runOk(logFacade, "attack unit " + logSid + " target " + logAid, "атака логируется");
+    runOk(logFacade, "heal unit " + logAid, "лечение логируется");
+    expect(logArcher->healthValue() == 70, "лечение вернуло здоровье к максимуму");
+    logField.placeTerrain(9, 7, std::make_shared<Swamp>());
+    logBase.applyDamage(5000);
+    expect(logBase.health() == 0, "база уничтожена (ALERT в журнале)");
+
+    // ---------------------------------------------------------------------
+    section("Сценарий 11: логирование в файл (JSON)");
+    GameField jsonField(10, 8, 8);
+    Base jsonBase(jsonField, 800, 8, 10, 500);
+    GameMediator jsonMediator(jsonField, jsonBase);
+    auto jsonLogging = std::make_shared<LoggingProxy>();
+    GameFacade jsonFacade(jsonMediator);
+    jsonFacade.setLogger(jsonLogging);
+    const std::string jsonFile = "lab4_log.json";
+    runOk(jsonFacade, "set_logger file " + jsonFile, "логгер file выбран");
+    runOk(jsonFacade, "set_format json", "формат json выбран");
+    runOk(jsonFacade, "build barracks at 5,5", "build пишется в JSON");
+    runOk(jsonFacade, "create swordsman at 1,1", "create пишется в JSON");
+    runOk(jsonFacade, "set_logger null", "смена логгера закрывает файл");
+    const std::string jsonText = readFile(jsonFile);
+    int jsonRecords = 0;
+    {
+        std::istringstream lines(jsonText);
+        std::string line;
+        while (std::getline(lines, line)) {
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            if (!line.empty() && line.front() == '{' && line.back() == '}') ++jsonRecords;
+        }
+    }
+    expect(jsonRecords == 4, "в файле 4 JSON-записи (USER и BASE по два раза)");
+    expect(jsonText.find("\"source\": \"USER\"") != std::string::npos, "JSON содержит USER");
+    expect(jsonText.find("\"source\": \"BASE\"") != std::string::npos, "JSON содержит BASE");
+    expect(jsonText.find("\"timestamp\": \"20") != std::string::npos, "JSON содержит ISO-метку времени");
+
+    // ---------------------------------------------------------------------
+    section("Сценарий 12: NullLogger и повторное включение");
+    GameField nullField(10, 8, 8);
+    Base nullBase(nullField, 800, 8, 10, 500);
+    GameMediator nullMediator(nullField, nullBase);
+    auto nullLogging = std::make_shared<LoggingProxy>();
+    GameFacade nullFacade(nullMediator);
+    nullFacade.setLogger(nullLogging);
+    runOk(nullFacade, "set_logger null", "логгер выключен");
+    CommandOutcome nullOutcome;
+    const std::string capturedNull = captureStdout([&]() {
+        nullOutcome = nullFacade.processInput("create swordsman at 1,1");
+    });
+    expect(nullOutcome.handled && nullOutcome.ok, "команда выполняется без журнала");
+    expect(nullField.unitAt({ 1, 1 }) != nullptr, "юнит создан при NullLogger");
+    expect(capturedNull.find("[INFO] [USER]") == std::string::npos, "при NullLogger нет записей журнала");
+    runOk(nullFacade, "set_logger console", "логгер включён повторно");
+    const std::string capturedOn = captureStdout([&]() {
+        nullFacade.processInput("stats");
+    });
+    expect(capturedOn.find("[INFO] [USER] stats") != std::string::npos,
+           "после повторного включения USER-запись есть");
+
+    // ---------------------------------------------------------------------
+    section("Сценарий 13: переключение форматов на лету (CSV → text)");
+    GameField swField(10, 8, 8);
+    Base swBase(swField, 800, 8, 10, 500);
+    GameMediator swMediator(swField, swBase);
+    auto swLogging = std::make_shared<LoggingProxy>();
+    GameFacade swFacade(swMediator);
+    swFacade.setLogger(swLogging);
+    const std::string csvFile = "lab4_log.csv";
+    runOk(swFacade, "set_logger file " + csvFile, "файл для смены форматов выбран");
+    runOk(swFacade, "set_format csv", "формат CSV");
+    runOk(swFacade, "create swordsman at 1,1", "create в CSV");
+    Unit* swUnit = swField.unitAt({ 1, 1 });
+    const std::string swId = std::to_string(swUnit->id());
+    runOk(swFacade, "move unit " + swId + " to 1,2", "move в CSV");
+    runOk(swFacade, "set_format text", "переключение на text");
+    runOk(swFacade, "move unit " + swId + " to 1,3", "move в text");
+    runFail(swFacade, "set_format xml", "неизвестный формат отклонён");
+    runFail(swFacade, "set_logger file C:/definitely/missing/dir/log.txt", "недоступный файл отклонён");
+    runOk(swFacade, "move unit " + swId + " to 1,4", "после ошибок логируется прежний файл/формат");
+    runOk(swFacade, "set_logger null", "файл закрыт");
+    const std::string swText = readFile(csvFile);
+    expect(swText.find(";INFO;USER;") != std::string::npos, "в файле есть CSV-запись");
+    expect(swText.find("[INFO] [USER]") != std::string::npos, "в файле есть text-запись");
+    expect(swText.find("move unit " + swId + " to 1,4") != std::string::npos,
+           "после ошибок запись попала в прежний файл");
+
+    // ---------------------------------------------------------------------
+    section("Сценарий 14: форматтеры, operator<<, RAII, вложенный прокси");
+    const LogEvent fixed("2025-05-08T14:23:01", "INFO", "USER", "move unit 1 to (5,5)");
+    expect(TextFormatter().format(fixed) ==
+               "[2025-05-08 14:23:01] [INFO] [USER] move unit 1 to (5,5)",
+           "TextFormatter: [timestamp] [level] [source] message");
+
+    const std::string jsonLine = JsonFormatter().format(fixed);
+    expect(jsonLine.find("\"timestamp\": \"2025-05-08T14:23:01\"") != std::string::npos &&
+               jsonLine.find("\"source\": \"USER\"") != std::string::npos,
+           "JsonFormatter: поля timestamp/level/source/message");
+
+    const LogEvent tricky("2025-05-08T14:23:01", "INFO", "USER", "say \"hi\"\\ path\nnew line");
+    const std::string escapedJson = JsonFormatter().format(tricky);
+    expect(escapedJson.find("\\\"hi\\\"") != std::string::npos &&
+               escapedJson.find("\\\\") != std::string::npos &&
+               escapedJson.find("\\n") != std::string::npos,
+           "JSON экранирует кавычки, обратный слэш и перевод строки");
+    expect(escapedJson.find('\n') == std::string::npos, "JSON-запись не содержит сырого перевода строки");
+
+    const LogEvent csvEvent("2025-05-08T14:23:01", "INFO", "USER", "a;b\nc");
+    expect(CsvFormatter().format(csvEvent) == "2025-05-08 14:23:01;INFO;USER;a b c",
+           "CSV заменяет ';' и перевод строки на пробел");
+
+    expect(createFormatter("text") && createFormatter("json") && createFormatter("csv") &&
+               !createFormatter("xml"),
+           "createFormatter: text/json/csv и nullptr для неизвестного");
+
+    Unit* reprUnit = nullField.unitAt({ 1, 1 });
+    std::ostringstream repr;
+    if (reprUnit) repr << *reprUnit;
+    expect(repr.str().find("Swordsman") != std::string::npos, "operator<< для Unit");
+    repr.str("");
+    repr.clear();
+    repr << nullBase;
+    expect(repr.str().find("Base(") != std::string::npos, "operator<< для Base");
+    repr.str("");
+    repr.clear();
+    const TreasureChest chest;
+    repr << chest;
+    expect(repr.str().find("TreasureChest") != std::string::npos, "operator<< для NeutralObject");
+
+    LoggingProxy outerProxy;
+    expect(!outerProxy.setLogger(std::make_unique<LoggingProxy>()),
+           "вложенный LoggingProxy отклонён (нет дублей записей)");
+
+    const std::string raiiFile = "lab4_raii.log";
+    {
+        std::ofstream wipe(raiiFile, std::ios::trunc);
+        FileLogger fileLogger(raiiFile, std::make_shared<TextFormatter>());
+        fileLogger.log(fixed);
+        expect(fileLogger.isOpen(), "FileLogger открыт в конструкторе");
+    } // деструктор закрыл файл
+    expect(readFile(raiiFile).find("[INFO] [USER] move unit 1 to (5,5)") != std::string::npos,
+           "RAII: файл записан и закрыт при выходе из области");
+    bool openFailed = false;
+    try {
+        FileLogger bad("C:/definitely/missing/dir/log.txt");
+    } catch (const std::exception&) {
+        openFailed = true;
+    }
+    expect(openFailed, "FileLogger сообщает об ошибке открытия файла");
+
+    GameField baseLogField(6, 6, 2);
+    Base baseLogBase(baseLogField, 10, 2, 0, 0);
+    GameMediator baseLogMediator(baseLogField, baseLogBase);
+    auto baseLogging = std::make_shared<LoggingProxy>();
+    GameFacade baseLogFacade(baseLogMediator);
+    baseLogFacade.setLogger(baseLogging);
+    runOk(baseLogFacade, "set_logger console", "логгер для базы (console)");
+    const std::string capturedBase = captureStdout([&]() { baseLogBase.applyDamage(9999); });
+    expect(capturedBase.find("[ALERT] [BASE] base destroyed!") != std::string::npos,
+           "ALERT при уничтожении базы");
+
     std::cout << "\nВсе сценарии выполнены.\n";
 
     // ---------------------------------------------------------------------
     if (argc > 1 && std::string(argv[1]) == "--interactive") {
-        section("Сценарий 10: интерактивный режим (help — справка, quit — выход)");
+        section("Сценарий 15: интерактивный режим (help — справка, quit — выход)");
         GameField loopField(10, 8, 8);
         Base loopBase(loopField, 800, 8, 10, 300);
         GameMediator loopMediator(loopField, loopBase);

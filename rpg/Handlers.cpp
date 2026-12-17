@@ -26,6 +26,15 @@ std::vector<std::string> tokenize(const std::string& line) {
     return tokens;
 }
 
+// Токены без изменения регистра — для пути к файлу журнала.
+std::vector<std::string> tokenizeRaw(const std::string& line) {
+    std::vector<std::string> tokens;
+    std::istringstream stream(line);
+    std::string token;
+    while (stream >> token) tokens.push_back(token);
+    return tokens;
+}
+
 bool isInteger(const std::string& token) {
     if (token.empty()) return false;
     std::size_t start = (token[0] == '-' || token[0] == '+') ? 1 : 0;
@@ -268,5 +277,48 @@ CommandOutcome StatsHandler::handle(const std::string& line) {
     }
     const std::string scope = tokens.size() == 2 ? tokens[1] : "";
     StatsCommand command(scope);
+    return run(command);
+}
+
+// ---------- set_logger <console|file <путь>|null> ----------
+CommandOutcome SetLoggerHandler::handle(const std::string& line) {
+    const std::vector<std::string> tokens = tokenize(line);
+    if (tokens.empty() || tokens[0] != "set_logger") return pass(line);
+
+    if (tokens.size() == 2) {
+        const std::string& type = tokens[1];
+        if (type == "console" || type == "null") {
+            SetLoggerCommand command(type, "");
+            return run(command);
+        }
+        if (type == "file") {
+            return failure("Использование: set_logger file <путь>. Пример: set_logger file game.log");
+        }
+        return failure("Неизвестный логгер '" + type + "'. Доступно: console, file <путь>, null");
+    }
+
+    if (tokens.size() == 3 && tokens[1] == "file") {
+        const std::vector<std::string> raw = tokenizeRaw(line);
+        const std::string path = raw.size() == 3 ? raw[2] : tokens[2];
+        SetLoggerCommand command("file", path);
+        return run(command);
+    }
+
+    return failure("Использование: set_logger <console|file <путь>|null>");
+}
+
+// ---------- set_format <text|json|csv> ----------
+CommandOutcome SetFormatHandler::handle(const std::string& line) {
+    const std::vector<std::string> tokens = tokenize(line);
+    if (tokens.empty() || tokens[0] != "set_format") return pass(line);
+
+    if (tokens.size() != 2) {
+        return failure("Использование: set_format <text|json|csv>");
+    }
+    const std::string& format = tokens[1];
+    if (format != "text" && format != "json" && format != "csv") {
+        return failure("Неизвестный формат '" + format + "'. Доступно: text, json, csv");
+    }
+    SetFormatCommand command(format);
     return run(command);
 }

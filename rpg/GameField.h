@@ -30,6 +30,9 @@ public:
     bool empty() const { return units_.empty(); }
     void clear();
 
+    // Журнал поля и всех его юнитов (nullptr — логирование выключено).
+    void setLogger(std::shared_ptr<ILogger> logger);
+
     // Возвращают false и заполняют reason при отказе; прежнее состояние сохраняется.
     bool tryAddUnit(std::unique_ptr<Unit> unit, std::string* reason = nullptr);
     bool tryMoveUnit(Unit& unit, Position newPos, std::string* reason = nullptr);
@@ -94,6 +97,7 @@ private:
     int reachOn(const Terrain& terrain, const Unit& unit) const;
     void releaseCell(const Unit& unit);
     void eraseUnit(std::size_t index);
+    void logEvent(const std::string& level, const std::string& source, const std::string& message) const;
 
     int width_;
     int height_;
@@ -101,4 +105,5 @@ private:
     std::vector<std::unique_ptr<Unit>> units_;      // владеет юнитами
     std::vector<std::vector<Unit*>> grid_;          // невладеющий индекс [y][x]
     TerrainMap terrainMap_;
+    std::shared_ptr<ILogger> logger_;
 };

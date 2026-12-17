@@ -1,7 +1,9 @@
 #pragma once
 #include <map>
+#include <ostream>
 
 #include "GameField.h"
+#include "Logger.h"
 #include "Observer.h"
 #include "UnitFactory.h"
 
@@ -15,6 +17,11 @@ class Base : public IObserver {
     int resources_;
     GameField& field_;
     std::map<int, Unit*> units_;
+    std::shared_ptr<ILogger> logger_;
+
+    void logEvent(const std::string& level, const std::string& source, const std::string& message) const {
+        if (logger_) logger_->log(LogEvent(level, source, message));
+    }
 
 public:
     Base(GameField& field, int health, int maxUnits, int defenseLevel, int resources);
@@ -48,4 +55,15 @@ public:
 
     // Поле, на котором стоит база (для демонстраций и проверок).
     GameField& field() const { return field_; }
+
+    void setLogger(std::shared_ptr<ILogger> logger) { logger_ = std::move(logger); }
+
+    // Урон базе (для события уничтожения базы); здоровье не уходит в минус.
+    void applyDamage(int amount);
 };
+
+inline std::ostream& operator<<(std::ostream& os, const Base& base) {
+    os << "Base(health=" << base.health() << ", units=" << base.currentUnits() << "/"
+       << base.maxUnits() << ", resources=" << base.resources() << ")";
+    return os;
+}

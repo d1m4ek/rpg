@@ -107,3 +107,10 @@ public:
         return std::make_shared<Altar>(*this);
     }
 };
+
+// Единое представление нейтрального объекта для журнала.
+inline std::ostream& operator<<(std::ostream& os, const NeutralObject& object) {
+    os << object.name() << " [" << object.getSymbol() << "]";
+    if (object.isUsed()) os << " (used)";
+    return os;
+}

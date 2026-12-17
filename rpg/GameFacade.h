@@ -6,6 +6,7 @@
 #include "Command.h"
 #include "GameMediator.h"
 #include "Handlers.h"
+#include "Logger.h"
 
 // Facade: единый прикладной вход. Ничего не считает сам — делегирует
 // медиатору, а тот — прежним подсистемам (поле, база, здание, юнит).
@@ -13,7 +14,7 @@
 // в цепочку обработчиков, которая создаёт команду и выполняет её здесь.
 class GameFacade {
 public:
-    explicit GameFacade(GameMediator& mediator);
+    explicit GameFacade(GameMediator& mediator, std::shared_ptr<ILogger> logger = nullptr);
     ~GameFacade();
 
     GameFacade(const GameFacade&) = delete;
@@ -34,6 +35,15 @@ public:
     // выполнение команды, вывод результата.
     CommandOutcome processInput(const std::string& line);
 
+    // Команды управления журналом (set_logger / set_format).
+    bool setLoggerCommand(const std::string& type, const std::string& argument,
+                          std::string& message);
+    bool setFormatCommand(const std::string& format, std::string& message);
+
+    // Подключение/замена журнала; прокси прокидывается в посредник, поле и базу.
+    void setLogger(std::shared_ptr<ILogger> logger);
+    std::shared_ptr<ILogger> logger() const { return logger_; }
+
     std::string helpText() const { return mediator_.helpText(); }
 
     GameMediator& mediator() { return mediator_; }
@@ -44,4 +54,5 @@ private:
     GameMediator& mediator_;
     std::vector<std::unique_ptr<Handler>> handlers_;
     Handler* head_ = nullptr;
+    std::shared_ptr<ILogger> logger_;
 };

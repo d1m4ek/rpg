@@ -2,12 +2,14 @@
 #include <algorithm>
 #include <memory>
 #include <ostream>
+#include <sstream>
 #include <string>
 #include <vector>
 
 #include "Armor.h"
 #include "Attack.h"
 #include "Health.h"
+#include "Logger.h"
 #include "Observer.h"
 #include "Position.h"
 
@@ -45,6 +47,11 @@ protected:
     int moveRange_;         // базовая скорость в клетках
     int loot_ = 0;          // собранные юнитом ресурсы
     std::vector<IObserver*> observers_;
+    std::shared_ptr<ILogger> logger_; // общий журнал; nullptr = логирование выключено
+
+    void logEvent(const std::string& level, const std::string& source, const std::string& message) const {
+        if (logger_) logger_->log(LogEvent(level, source, message));
+    }
 
 public:
     Unit(Position pos, Health health, Armor armor, Attack attack,
@@ -61,12 +68,14 @@ public:
           name_(other.name_), category_(other.category_),
           attackBonus_(other.attackBonus_), armorBonus_(other.armorBonus_),
           buffTurns_(other.buffTurns_), moveRange_(other.moveRange_),
-          loot_(other.loot_) {
+          loot_(other.loot_), logger_(other.logger_) {
     }
 
     Unit& operator=(const Unit&) = delete; // юнит — полиморфный объект, копируется через clone()
 
     virtual ~Unit() = default;
+
+    void setLogger(std::shared_ptr<ILogger> logger) { logger_ = std::move(logger); }
 
     virtual std::unique_ptr<Unit> clone() const = 0;
     virtual void print(std::ostream& os) const = 0;
@@ -97,12 +106,21 @@ public:
     bool takeDamage(int finalDamage) {
         if (isDead_ || finalDamage <= 0) return false;
 
-        health_.decrease(finalDamage);
+        const int applied = health_.decrease(finalDamage);
         notify(UnitEvent(EventType::Damaged, id_, finalDamage));
+
+        {
+            std::ostringstream os;
+            os << "Unit " << name_ << " (ID=" << id_ << ") takes " << applied
+               << " damage, health " << health_.value() << "/" << health_.max();
+            logEvent("INFO", "COMBAT", os.str());
+        }
 
         if (health_.isZero()) {
             isDead_ = true;
             notify(UnitEvent(EventType::Destroyed, id_));
+            logEvent("ALERT", "COMBAT",
+                     "Unit " + name_ + " (ID=" + std::to_string(id_) + ") destroyed!");
             return true;
         }
         return false;
@@ -111,7 +129,13 @@ public:
     // Возвращает фактически восстановленное здоровье.
     int heal(int amount) {
         if (isDead_ || amount <= 0) return 0;
-        return health_.increase(amount);
+        const int healed = health_.increase(amount);
+        if (healed > 0) {
+            std::ostringstream os;
+            os << "healed " << healed << " HP, health " << health_.value() << "/" << health_.max();
+            logEvent("INFO", "UNIT:" + name_, os.str());
+        }
+        return healed;
     }
 
     void gainResources(int amount) {
@@ -168,3 +192,9 @@ public:
 };
 
 inline int Unit::nextId_ = 1;
+
+// Единое представление юнита для журнала (и любого std::ostream).
+inline std::ostream& operator<<(std::ostream& os, const Unit& unit) {
+    unit.print(os);
+    return os;
+}

@@ -105,3 +105,17 @@ public:
     CommandOutcome handle(const std::string& line) override;
     const char* name() const override { return "stats"; }
 };
+
+class SetLoggerHandler : public Handler {
+public:
+    explicit SetLoggerHandler(GameFacade* facade) : Handler(facade) {}
+    CommandOutcome handle(const std::string& line) override;
+    const char* name() const override { return "set_logger"; }
+};
+
+class SetFormatHandler : public Handler {
+public:
+    explicit SetFormatHandler(GameFacade* facade) : Handler(facade) {}
+    CommandOutcome handle(const std::string& line) override;
+    const char* name() const override { return "set_format"; }
+};

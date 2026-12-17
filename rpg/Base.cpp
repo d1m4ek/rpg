@@ -1,6 +1,7 @@
 #include "Base.h"
 
 #include <iostream>
+#include <sstream>
 #include <string>
 
 Base::Base(GameField& field, int health, int maxUnits, int defenseLevel, int resources)
@@ -44,7 +45,14 @@ bool Base::createUnit(const UnitFactory& factory, bool isLight, Position pos,
     }
 
     raw->subscribe(this);
+    raw->setLogger(logger_);
     units_[raw->id()] = raw;
+
+    {
+        std::ostringstream os;
+        os << "base: created unit " << *raw << " at (" << pos.x << "," << pos.y << ")";
+        logEvent("INFO", "BASE", os.str());
+    }
 
     const std::string message = "Создан юнит #" + std::to_string(raw->id()) + " (" +
                                 raw->name() + ") на (" + std::to_string(pos.x) + "," +
@@ -70,10 +78,25 @@ bool Base::removeUnit(int unitId) {
     const bool removed = field_.removeUnitById(unitId);
     units_.erase(it);
     if (removed) {
+        logEvent("INFO", "BASE", "removed unit #" + std::to_string(unitId) +
+                                 ", units " + std::to_string(currentUnits()) + "/" +
+                                 std::to_string(maxUnits_));
         std::cout << "[Base] Юнит #" << unitId << " снят с поля, занято "
                   << currentUnits() << "/" << maxUnits_ << "\n";
     }
     return removed;
+}
+
+void Base::applyDamage(int amount) {
+    if (health_ <= 0 || amount <= 0) return;
+    health_ -= amount;
+    if (health_ < 0) health_ = 0;
+    logEvent(health_ == 0 ? "ALERT" : "WARNING", "BASE",
+             "base takes " + std::to_string(amount) + " damage, health " +
+                 std::to_string(health_));
+    if (health_ == 0) {
+        logEvent("ALERT", "BASE", "base destroyed!");
+    }
 }
 
 void Base::onUnitEvent(const UnitEvent& event) {
@@ -106,6 +129,12 @@ void Base::onUnitEvent(const UnitEvent& event) {
 
     case EventType::ResourceGained:
         addResources(event.amount);
+        {
+            std::ostringstream os;
+            os << "unit #" << event.unitId << " collected " << event.amount
+               << " resources, base total " << resources_;
+            logEvent("INFO", "ENV", os.str());
+        }
         std::cout << "[Base] Получено " << event.amount << " ресурсов, всего: "
                   << resources_ << "\n";
         break;

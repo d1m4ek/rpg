@@ -1,4 +1,4 @@
-# ММО РПГ — сквозной проект, работы №1–3 (C++17)
+﻿# ММО РПГ — сквозной проект, работы №1–4 (C++17)
 
 Консольная демонстрация модели: поле с юнитами, база, ландшафт, нейтральные
 объекты и паттерны GoF. Реализация на C++17, Visual Studio 2022 (`rpg.sln`,
@@ -8,6 +8,11 @@
 Mediator, Command и Chain of Responsibility, здания, исследования, производство
 и единый учёт ресурсов. Прежняя модель не переписана — она вызывается из нового
 слоя.
+
+Работа №4 добавляет подсистему логирования: RAII-файловый логгер, консольный и
+нулевой логгеры, три формата (Adapter), `LoggingProxy` для смены получателя и
+формата в рантайме, `operator<<` для ключевых классов и команды `set_logger` /
+`set_format`.
 
 ## Сборка и запуск
 
@@ -179,7 +184,17 @@ damage = max(0, attacker.effectiveAttack - (target.effectiveArmor + terrainDefen
    ресурсов; юнит появляется рядом с казармами, броня учитывается один раз.
 9. Повторный `stats` не меняет игру: исследование не применяется к значениям
    повторно, здоровье и ресурсы те же.
-10. Интерактивный режим (`--interactive`): команды читаются из консоли и идут
+10. Логирование в консоль (text): USER, UNIT, BASE, COMBAT, ENV; ALERT при
+    уничтожении базы, активация объекта, смена ландшафта.
+11. Логирование в файл (JSON): 4 записи USER/BASE, затем `set_logger null`
+    закрывает файл.
+12. `NullLogger`: команда выполняется, записей нет; повторное включение
+    `set_logger console` возвращает USER-запись `stats`.
+13. Переключение форматов на лету: CSV → text в одном файле; неизвестный формат
+    и недоступный файл — отказы, прежний логгер/формат сохраняются.
+14. Форматтеры и экранирование JSON/CSV, `operator<<` для Unit/Base/NeutralObject,
+    отклонение вложенного `LoggingProxy`, RAII-файл, ошибка открытия, ALERT базы.
+15. Интерактивный режим (`--interactive`): команды читаются из консоли и идут
     в тот же `processInput`.
 
 Все проверки печатают `[OK]`/`[FAIL]`; в прогоне `FAIL` нет.
@@ -296,6 +311,124 @@ quit                                выход из интерактивного
 | Command | 20 | `Command.h/.cpp`, 10 команд с параметрами |
 | Chain of Responsibility | 20 | `Handlers.h/.cpp`, 11 обработчиков, ошибки аргументов |
 
+## Работа №4: подсистема логирования
+
+Новый слой добавлен поверх работ №1–3: модель и её инварианты не переписаны,
+классы получили точки вызова журнала.
+
+### Состав
+
+| Файл | Что содержит |
+|---|---|
+| `LogEvent.h` | событие: timestamp, level, source, message; `getCurrentTimestamp()` |
+| `LogFormatter.h/.cpp` | `ILogFormatter` + `TextFormatter`, `JsonFormatter`, `CsvFormatter`, `createFormatter` (Adapter) |
+| `Logger.h/.cpp` | `ILogger` + `NullLogger`, `ConsoleLogger`, `FileLogger` (RAII) |
+| `LoggingProxy.h/.cpp` | прокси: текущий логгер + форматтер, переключение в рантайме |
+
+### Форматы
+
+```
+Text: [2026-12-17 16:40:49] [INFO] [USER] move unit 22 to 1,2
+JSON: {"timestamp": "2026-12-17T16:40:49", "level": "INFO", "source": "USER", "message": "move unit 22 to 1,2"}
+CSV : 2026-12-17 16:40:49;INFO;USER;move unit 22 to 1,2
+```
+
+- JSON: экранируются `"`, `\`, управляющие символы (`\n`, `\r`, `\t`, `\u00XX`),
+  каждая запись — одна строка.
+- CSV: `;` и переводы строк в полях заменяются пробелом.
+- Метка времени: ISO `YYYY-MM-DDTHH:MM:SS`; text/CSV показывают её с пробелом.
+
+### RAII
+
+`FileLogger` открывает `std::ofstream` в конструкторе (режим `trunc`) и проверяет
+открытие (иначе `std::runtime_error`), закрывает в деструкторе. Копирование и
+перемещение запрещены. Запись флашится и проверяется; ошибка фиксируется
+(`hasWriteError()`, сообщение в stderr). При смене логгера в прокси старый
+`FileLogger` уничтожается — файл закрывается.
+
+### Adapter и Proxy
+
+`ILogFormatter` — интерфейс адаптера «событие → строка»; логгеры не знают формат.
+`LoggingProxy` реализует `ILogger`, владеет `unique_ptr<ILogger>` и
+`shared_ptr<ILogFormatter>`, умеет `setLogger`, `setFormatter`,
+`setLoggerFromString` (`console` / `file <путь>` / `null`),
+`setFormatterFromString` (`text` / `json` / `csv`). Вложенный `LoggingProxy`
+отклоняется: одно логическое событие пишется один раз, без дублей из вложенных
+прокси. При ошибке переключения (неизвестный формат, недоступный файл) текущий
+логгер и формат не меняются.
+
+### Интеграция
+
+| Где | Событие | Источник |
+|---|---|---|
+| `GameFacade::processInput` | введённая игровая команда (кроме `set_logger`/`set_format`) | USER |
+| `GameField::tryMoveUnit` | `Unit ... moved to ...` | UNIT:<name> |
+| `GameField::attack` | `Unit ... attacked ...` | UNIT:<name> |
+| `Unit::takeDamage` | урон и `ALERT ... destroyed!` | COMBAT |
+| `Unit::heal` | `healed N HP` | UNIT:<name> |
+| `Base::createUnit` / `removeUnit` | created/removed unit (через `operator<< Unit`) | BASE |
+| `Base::applyDamage` | урон базе / `base destroyed!` | BASE |
+| `Base::onUnitEvent(ResourceGained)` | собрано ресурсов, всего у базы | ENV |
+| `GameMediator` (build/research/produce/distribute) | стройка, исследование, производство, распределение | BASE |
+| `GameField::placeTerrain` | `terrain changed at (x,y) to ...` | ENV |
+| `GameField::interactWithObject` | активация объекта (через `operator<< NeutralObject`) | ENV |
+
+`operator<<` определён для `Unit` (поверх `print`), `Base`, `NeutralObject`;
+журнал использует это представление в сообщениях.
+
+### Команды
+
+```
+set_logger console | set_logger file <путь> | set_logger null
+set_format text | set_format json | set_format csv
+```
+
+Обрабатываются новыми `SetLoggerCommand` / `SetFormatCommand` и обработчиками
+`SetLoggerHandler` / `SetFormatHandler` в цепочке обязанностей.
+
+### Адаптация к прежней архитектуре
+
+| В примере ТЗ | У нас | Почему |
+|---|---|---|
+| `Unit::move` | `GameField::tryMoveUnit` | движение выполняет поле — единый источник позиции |
+| `Base::buildBuilding` / `startResearch` | `GameMediator::buildBuilding` / `research` (источник BASE) | сценарии №3 живут в посреднике |
+| `CombatSystem::calculateDamage` | `GameField::attack` + `Unit::dealDamageTo` / `takeDamage` | одна формула урона уже была; урон и гибель логирует `Unit::takeDamage` |
+| `Terrain::changeType` | `GameField::placeTerrain` | смену ландшафта делает поле |
+| `NeutralObject::interact` (лог) | `GameField::interactWithObject` после успешного `interact` | объект не зависит от логгера |
+
+### Ограничения работы №4
+
+- Критические удары и погода не реализованы: их нет в предметной модели №1–3,
+  поэтому и логировать нечего; способность лечения и активация объектов
+  логируются.
+- Ошибка записи файла обнаруживается и сообщается в stderr, но отдельного
+  сценария из-за неё нет (проверяется ошибка открытия файла).
+- Старые диагностические сообщения лабораторий №1–3 (`[Proxy] ...`, `[Base] ...`,
+  `[Chest] ...`) остаются как консольный вывод интерфейса; записи подсистемы
+  логирования всегда имеют метку времени и формат.
+
+### Демо-сценарии
+
+10–14 — консоль/text, файл/JSON, NullLogger и повторное включение, смена
+форматов CSV → text, форматтеры/экранирование/`operator<<`/RAII/вложенный прокси;
+15 — интерактивный режим.
+
+### Соответствие критериям работы №4
+
+| Критерий | Где закрыт |
+|---|---|
+| Действия пользователя | `GameFacade::processInput`, сценарии 10–13 |
+| Действия юнитов (move, attack, heal, destroy) | `GameField`, `Unit`, сценарий 10 |
+| События базы (создание, стройка, исследование, уничтожение) | `Base`, `GameMediator`, сценарий 10 |
+| Боевые события (урон, уничтожение) | `Unit::takeDamage`, `GameField::attack` |
+| Изменения окружения (ландшафт, объекты, ресурсы) | `GameField::placeTerrain` / `interactWithObject`, `Base::onUnitEvent`, сценарий 10 |
+| ConsoleLogger / FileLogger / NullLogger | `Logger.h/.cpp`, сценарии 10–12 |
+| Три формата через Adapter | `LogFormatter.h/.cpp`, сценарий 14 |
+| Переключение логгера и формата через Proxy | `LoggingProxy.h/.cpp`, команды `set_logger`/`set_format`, сценарий 13 |
+| RAII для файла | `FileLogger`, сценарий 14 |
+| `operator<<` для Unit, Base, NeutralObject | `Unit.h`, `Base.h`, `NeutralObjects.h`, сценарий 14 |
+| Нет дублей из вложенных прокси | `LoggingProxy::setLogger`, сценарий 14 |
+
 ## Ограничения
 
 - Гор нет проходимого варианта: юнитов со способностью полёта в работах №1–2
@@ -307,4 +440,3 @@ quit                                выход из интерактивного
   требования работ №1–3, поэтому любой живой юнит может атаковать любого живого.
 - Модель зданий минимальная (`barracks`), как и разрешено ТЗ; история команд и
   undo не реализованы — это необязательное расширение.
-- Работа №3 (интерактивное управление) не реализуется заранее.

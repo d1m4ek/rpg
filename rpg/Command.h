@@ -110,3 +110,21 @@ public:
     const char* name() const override { return "stats"; }
     bool execute(GameFacade& facade, std::string& message) override;
 };
+
+class SetLoggerCommand : public Command {
+    std::string type_;
+    std::string argument_;
+public:
+    SetLoggerCommand(std::string type, std::string argument)
+        : type_(std::move(type)), argument_(std::move(argument)) {}
+    const char* name() const override { return "set_logger"; }
+    bool execute(GameFacade& facade, std::string& message) override;
+};
+
+class SetFormatCommand : public Command {
+    std::string format_;
+public:
+    explicit SetFormatCommand(std::string format) : format_(std::move(format)) {}
+    const char* name() const override { return "set_format"; }
+    bool execute(GameFacade& facade, std::string& message) override;
+};

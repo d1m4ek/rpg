@@ -7,6 +7,7 @@
 #include "Base.h"
 #include "Building.h"
 #include "GameField.h"
+#include "Logger.h"
 #include "UnitFactory.h"
 
 // Mediator: знает, как объекты участвуют в сценарии (создать юнита, построить
@@ -30,10 +31,17 @@ public:
 
     std::string helpText() const;
 
+    // Подключает журнал ко всему сценарию: поле, база, юниты и посредник.
+    void setLogger(std::shared_ptr<ILogger> logger);
+
     GameField& field() { return field_; }
     Base& base() { return base_; }
 
 private:
+    void logEvent(const std::string& level, const std::string& source, const std::string& message) const {
+        if (logger_) logger_->log(LogEvent(level, source, message));
+    }
+
     const UnitFactory* resolveFactory(const std::string& type, bool& isLight) const;
     bool findFreeCellNear(Position center, Position& out) const;
     Building* findBuilding(int id) const;
@@ -49,4 +57,5 @@ private:
     std::vector<std::unique_ptr<Building>> buildings_;
     std::map<std::string, int> research_;
     int nextBuildingId_ = 1;
+    std::shared_ptr<ILogger> logger_;
 };
